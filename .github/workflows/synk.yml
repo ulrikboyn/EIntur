@@ -1,0 +1,36 @@
+# Henter Nobina-siden fra busslogg hver time, så denne siden alltid er lik busslogg/nobina.html.
+# Dataene hentes rett fra ulrikboyn.github.io/busslogg/web/ (samme domene, ingen ekstra kjøringer).
+name: Hent siden fra busslogg
+on:
+  schedule:
+    - cron: "7 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  synk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Hent og tilpass siden
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/ulrikboyn/busslogg/main/index.html -o /tmp/kilde.html
+          python3 - <<'PY'
+          s = open("/tmp/kilde.html", encoding="utf-8").read()
+          s = s.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n'
+                        '<meta name="busslogg-data" content="/busslogg/">\n'
+                        '<meta name="busslogg-modus" content="nobina">', 1)
+          s = s.replace('<link rel="manifest" href="manifest.json">\n', '')
+          for f in ("ikon-192.png", "ikon-180.png"):
+              s = s.replace(f'href="{f}"', f'href="/busslogg/{f}"')
+          assert 'name="busslogg-data"' in s
+          open("index.html", "w", encoding="utf-8").write(s)
+          PY
+      - name: Lagre hvis endret
+        run: |
+          git config user.name "busslogg-synk"
+          git config user.email "busslogg-synk@users.noreply.github.com"
+          git add index.html
+          git diff --cached --quiet && { echo "Ingen endring"; exit 0; }
+          git commit -q -m "Oppdatert fra busslogg $(date -u '+%Y-%m-%d %H:%M')"
+          git push -q
